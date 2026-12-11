@@ -20,7 +20,8 @@ def check(reference: str, answer: str, required=(), engine="offline") -> dict:
     if engine == "jev":
         from .jev import verify
 
-        results, usage = verify(policy, parts)
+        decisions, usage = verify(policy, parts)
+        results = [rules.review_jev(policy, row) for row in decisions]
     else:
         results = [rules.classify(policy, part) for part in parts]
         usage = {}
