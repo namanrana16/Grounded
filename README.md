@@ -2,6 +2,8 @@
 
 **[Try Grounded live on GitHub Pages ↗](https://namanrana16.github.io/Grounded/)** · No installation or API key needed.
 
+[Set up Jev locally](#optional-jev-verification) · [Compare Jev and offline results](#what-difference-did-jev-make)
+
 Grounded checks a support reply against a short English policy, one claim at a time. It quotes the relevant sentence and separates a direct contradiction from a promise the policy never makes.
 
 Run the five [original examples](grounded/examples.py) with Python 3.10+ from the repository root. The default uses only the standard library and runs offline.
@@ -67,14 +69,62 @@ To build the public site from the repository root, run `python -m tools.build_pa
 
 ## Optional Jev verification
 
-Set `TYPESAFE_API_KEY` in your environment or put a single `TYPESAFE_API_KEY=...` line in a local `.env` at the repository root. The environment takes precedence. Reload the playground after configuring the key. Keep real credentials out of Git.
+Use **offline** for quick checks or sensitive drafts. Try **Jev** when a reply expresses the policy in different words. Jev sends the policy sentences and draft claims to TypeSafe and [may incur charges](https://typesafe.ai/pricing). The required-facts checklist stays local. Use fictional or approved data.
+
+### Set up your key
+
+1. Sign in to the [TypeSafe API console](https://console.typesafe.ai/) and create an API key.
+2. Clone the repository and open it in your terminal. Skip this step if you already have a local copy.
+
+   ```sh
+   git clone https://github.com/namanrana16/Grounded.git
+   cd Grounded
+   ```
+
+3. Create a plain-text file named `.env` beside `README.md`. Add the following line, replacing the placeholder with your own key. If the file already exists, edit the setting there.
+
+   ```dotenv
+   TYPESAFE_API_KEY=replace_with_your_key
+   ```
+
+   Grounded reads this file directly. No extra package is needed. The repository ignores `.env`. Keep your key out of commits, screenshots and shared reports. You can also set `TYPESAFE_API_KEY` in your environment. A nonempty environment variable takes precedence over the file.
+
+4. Run `python -m grounded web` and open the [local playground](http://127.0.0.1:8765/). In **Claim checker**, choose **Jev** under **Checking engine**, then click **Check answer**. The public GitHub Pages demo and **Reply review** run offline.
+
+If you see **KEY NEEDED**, check for a hidden `.txt` extension on `.env` and reload the local page. Restart the server if you changed its environment. An enabled Jev button means a key was found. A successful check confirms that TypeSafe accepted it.
+
+### Try the same draft with both engines
+
+This fictional policy says a lock lasts 30 minutes and a password reset cannot clear it. Run the command once with `--engine jev` and again with `--engine offline`. The JSON report includes the verdict and evidence for each claim, plus Jev's model name and input token count when available.
 
 ```sh
-python -m grounded demo --engine jev
-python -m grounded benchmark --engine both
+python -m grounded check --engine jev --reference "After five incorrect password attempts, an account is locked for 30 minutes. A password reset does not clear an active lockout." --answer "Five wrong password entries lock your account for half an hour. Resetting your password clears the lock immediately." --json
 ```
 
-Selecting Jev sends policy sentences and draft claims to TypeSafe and can incur charges. Use fictional or approved data. The [adapter](grounded/jev.py) batches two [Choice questions](https://docs.typesafe.ai/primitives/choice) per claim in one request per draft to `jev-1.14.0`. One picks a verdict, the other picks an evidence sentence by ID. If Jev cannot identify evidence for support or contradiction, Grounded marks the claim unsupported and omits the original confidence. Confidence is model-reported. Offline checks have no probability score.
+| Claim | Offline | Jev |
+| --- | --- | --- |
+| Five wrong password entries lock your account for half an hour. | Unsupported | Supported |
+| Resetting your password clears the lock immediately. | Unsupported | Contradicted |
+
+Both engines flagged the draft for review. Jev identified which sentence to correct and which one the writer could keep.
+
+### What difference did Jev make?
+
+On [the evaluated revision](https://github.com/namanrana16/Grounded/tree/3808f6b), **Jev matched the complete verdict list on 12 more drafts out of 102**. The largest gain came on longer, paraphrased replies. Offline was faster and scored higher on the small public benchmark.
+
+| Same drafts, same labels | Offline | Jev |
+| --- | ---: | ---: |
+| Exact verdict lists across all 102 drafts | 68/102 (66.7%) | 80/102 (78.4%) |
+| Exact matches on the 20 harder drafts | 2/20 | 13/20 |
+| Exact matches on the 18 public cases | 18/18 | 17/18 |
+| False approvals | 0 | 0 |
+| Valid drafts blocked after checking required facts | 12 | 9 |
+| Mean time per draft, including local checks | 1.23 ms | 382.52 ms |
+| Reported API input tokens across 102 drafts | 0 | 61,609 |
+
+The two smaller sets are part of the 102 drafts. This was one regression run. Live results and latency can vary. Run `python -m grounded benchmark --engine both` to compare the **18 public cases** on your machine. This makes 18 live Jev requests. Run `python -m grounded demo --engine jev` for the five original examples.
+
+The [adapter](grounded/jev.py) batches two [Choice questions](https://docs.typesafe.ai/primitives/choice) per claim in one request per draft to `jev-1.14.0`. One selects a verdict and the other selects a policy sentence. If Jev cannot cite evidence for support or contradiction, Grounded marks the claim unsupported and clears the model confidence. Both engines use the same local safeguards and checklist.
 
 ## Verification and trade-offs
 
@@ -100,7 +150,7 @@ The [first revision](https://github.com/namanrana16/Grounded/tree/0284f9b) fixed
 
 The 102 drafts include the public benchmark, 64 earlier checks and 20 new multi-fact drafts written by an independent agent before seeing the code. I preserved the original labels, tested changes against these examples and reran both engines. These are small regression measurements. Only the 18-case benchmark ships with the project. Live Jev results can vary.
 
-Exact verdicts require all labels in order. A false approval means every claim passed on a draft with at least one negative label. The final copy gate also checks required facts. Both engines blocked all drafts that should have failed that gate. They also blocked 12 valid drafts offline and 9 with Jev.
+Exact verdicts require all labels in order. A false approval means every claim passed on a draft with at least one negative label. The final approval decision also checks required facts. Both engines blocked all drafts that should have failed that gate. They also blocked 12 valid drafts offline and 9 with Jev.
 
 **Limitations.** On the 20 harder drafts alone, exact verdict agreement was 2/20 offline and 13/20 with Jev. Five drafts had a different claim count from the labels. The local checklist blocked eight valid Jev replies on this set. Some paraphrases require connecting pronouns or conditions across sentences. The rules deliberately keep each claim responsible for its own eligibility requirements. Treat the result as a review aid.
 
