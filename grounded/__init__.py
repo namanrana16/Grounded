@@ -29,11 +29,14 @@ def check(reference: str, answer: str, required=(), engine="offline") -> dict:
     supported = [row["claim"] for row in results if row["verdict"] == "supported"]
     # Reverse the direction: does the verified answer establish each required fact?
     facts = dict.fromkeys(f.strip() for f in required if f.strip())
-    missing = [
-        fact
-        for fact in facts
-        if not supported or rules.classify(supported, fact)["verdict"] != "supported"
-    ]
+
+    def covered(fact):
+        parts = rules.claims(fact)
+        return bool(parts) and all(
+            rules.classify(supported, part)["verdict"] == "supported" for part in parts
+        )
+
+    missing = [fact for fact in facts if not covered(fact)]
     return {
         "engine": engine,
         "claims": results,

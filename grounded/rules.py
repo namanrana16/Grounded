@@ -3,9 +3,13 @@
 import re
 from dataclasses import dataclass
 
-from .limits import omission
+from .hours import opening_hours
+from .limits import measures, omission
 from .modality import conflict, modality, topic
 from .roles import relation
+from .split import claims, sentences
+
+__all__ = ["claims", "classify", "review_jev", "sentences"]
 
 _STOP = set(
     "a an the is are was were be been being have has had do does did to of for in on at by "  # noqa: SIM905
@@ -13,6 +17,17 @@ _STOP = set(
     "would should must not no never you your our we they their".split()
 )
 _ALIASES = {
+    "gets": "receive",
+    "get": "receive",
+    "working": "work",
+    "passes": "pass",
+    "arriving": "arrive",
+    "staff": "employee",
+    "id": "identification",
+    "tutoring": "tutor",
+    "included": "include",
+    "begins": "start",
+    "covered": "cover",
     "refunded": "refund",
     "refunds": "refund",
     "refundable": "refund",
@@ -55,34 +70,6 @@ _CONDITION = re.compile(
     r"at least|at most|up to|subject to|for members|for orders)\b"
 )
 _TOKEN = re.compile(r"[$£€₹]?\d+(?:\.\d+)?%?|[a-z]+(?:'[a-z]+)?")
-_CLAUSE = re.compile(
-    r"\s+(?:and|but|yet|while)\s+(?=(?:(?:the|a|an|my|your|our|their) )?"
-    r"(?:[\w$]+\s+){1,3}(?:is|are|was|were|takes?|costs?|ships?|arrives?|includes?|"
-    r"offers?|lasts?|has|have|will|can|may|must|provides?|covers?|requires?)\b)",
-    re.IGNORECASE,
-)
-
-
-def sentences(text: str) -> list[str]:
-    """Keep exact source spans, even for a list with no terminal punctuation."""
-    boundary = r"(?<!\b[aApP]\.[mM]\.)(?<=[.?!])\s+|(?<=[.?!][\"'”’)])\s+|[\r\n]+"
-    return [part.strip() for part in re.split(boundary, text) if part.strip()]
-
-
-def claims(text: str) -> list[str]:
-    """Split clear independent clauses. Keep shared leading conditions together."""
-    result = []
-    for sentence in sentences(text):
-        for part in sentence.split(";"):
-            if re.match(r"\s*(if|unless|when|provided)\b", part, re.IGNORECASE):
-                pieces = [part]
-            else:
-                pieces = _CLAUSE.split(part)
-            for piece in pieces:
-                piece = piece.strip().rstrip("., ") if len(pieces) > 1 else piece.strip()
-                if piece:
-                    result.append(piece)
-    return result
 
 
 @dataclass
@@ -95,12 +82,57 @@ class Features:
     tentative: bool
 
 
+# Phrase-level aliases are applied only to matching features. Evidence and
+# the checks for direction, modality and eligibility still use the original.
+_PHRASES = (
+    (r"(?:does not open|is not open)", "is closed"),
+    (r"(?:without|at no|no) (?:a |any )?(?:fee|charge|cost)", "free"),
+    (r"one[- ]half off", "50% discount"),
+    (r"one[- ]quarter off", "25% discount"),
+    (r"one[- ]fifth off", "20% discount"),
+    (r"(\d+%) off", r"\1 discount"),
+    (r"current(?= (?:\w+ )?(?:id|identification)\b)", "valid"),
+    (r"who (?:shows?|presents?) (?=(?:a )?(?:valid )?(?:\w+ )?(?:id|identification)\b)", "with "),
+    (r"who arrive", "arrive"),
+    (r"subject to ((?:\w+ )?)availability", r"if \1available"),
+    (r"if (\w+) (?:is|are) available", r"if \1 available"),
+    (r"in advance", "ahead"),
+    (r"needs? to", "must"),
+    (r"(?:while )?inside", "in"),
+    (r"display(?= (?:their |your |an? )?(?:identification|id) badges?\b)", "wear"),
+    (r"(?:work|working) from home", "work remotely"),
+    (r"supervisor(?:'s)? (?:agreement|approval)", "supervisor approval"),
+    (r"bring ((?:an? |the |your )?[\w-]+) back", r"return \1"),
+    (r"returns? (?:are|is) accepted", "return"),
+    (r"final[- ]sale purchases?", "final sale item"),
+    (r"returnable", "return"),
+    (r"(?:that )?has not been used", "unused"),
+    (r"when it is sent back", "returned"),
+    (r"refund is available for", "refund for"),
+    (r"eligible for a refund when returned", "returned for refund"),
+    (r"by(?= \d+ (?:calendar |business )?days? from delivery)", "within"),
+    (r"from delivery", "after delivery"),
+    (r"if (?:the )?items? (?:is|are) (unused|unopened)", r"item \1"),
+    (r"receipt is included", "receipt"),
+    (r"(plans?|packages?|subscriptions?) (?:has|have)", r"\1 includes"),
+    (r"(?:(?:get|obtain) (?:your |the )?)?(\w+)'s approval", r"\1 approval"),
+    (r"must approve", "approval"),
+    (r"placing (?:an? |the )?", "placed "),
+    (r"pays? ((?:the )?[\w-]+) back", r"reimburse \1"),
+    (r"to avoid (?:a )?(?:cancellation )?(?:fee|charge)", "free"),
+    (r"cancell?ed", "cancel"),
+    (r"send in", "submit"),
+    (r"submitted", "submit"),
+    (r"caused by", "from"),
+    (r"excluded", "not covered"),
+    (r"(\w+) is one of the languages supported by (.+)", r"\2 is available in \1"),
+)
+
+
 def _features(text: str) -> Features:
-    text = text.lower().replace("’", "'")
-    text = re.sub(r"\babove\b", "over", text)
-    text = re.sub(r"\bbelow\b", "under", text)
-    text = re.sub(r"\b(?:does not open|is not open)\b", "is closed", text)
-    text = re.sub(r"\b(?:without|at no|no) (?:a |any )?(?:fee|charge|cost)\b", "free", text)
+    text = measures(text)
+    for pattern, alias in _PHRASES:
+        text = re.sub(r"\b" + pattern + r"\b", alias, text)
     words = _TOKEN.findall(text)
     terms, numbers, units = set(), [], []
     for word in words:
@@ -126,13 +158,23 @@ def _features(text: str) -> Features:
     )
 
 
+def _evidence_clauses(sentence):
+    for clause in claims(sentence):
+        # Exclusions have their own polarity and do not inherit the
+        # duration of the positive benefit. Keep the full sentence to cite.
+        parts = re.split(r",?\s+but\s+excludes?\s+", clause, maxsplit=1, flags=re.IGNORECASE)
+        yield parts[0]
+        if len(parts) == 2:
+            yield "does not cover " + parts[1]
+
+
 def _select(policy, claim, c, citation=None):
     """Rank matching clauses. A direct denial outweighs a reversed payment."""
     roles, subject = relation(claim), topic(claim)
     claim_mode = modality(claim)
     best = None
     for sentence in policy:
-        for clause in claims(sentence):
+        for clause in _evidence_clauses(sentence):
             other = _features(clause)
             shared = len(c.terms & other.terms)
             participants = relation(clause) if roles else None
@@ -218,6 +260,15 @@ def classify(policy: list[str], claim: str) -> dict:
     if blocked:
         return verdict(*blocked, source)
 
+    schedule = opening_hours(clause, claim)
+    if schedule:
+        reason = {
+            "supported": "These opening days and any stated hours match the policy.",
+            "unsupported": "The policy does not establish the full opening schedule.",
+            "contradicted": "The opening schedule conflicts with the policy.",
+        }
+        return verdict(schedule, reason[schedule], source)
+
     if {"before", "after"} <= (p.conditions | c.conditions) and (
         p.terms - {"before", "after"} == c.terms - {"before", "after"} and p.conditions != c.conditions
     ):
@@ -243,11 +294,22 @@ def classify(policy: list[str], claim: str) -> dict:
     if modality(claim) == modality(clause) == "obligation":
         c.terms -= {"provide", "required", "mandatory"}
         p.terms -= {"provide", "required", "mandatory"}
+    # At the inclusive endpoint of a lateness allowance the same permission
+    # still holds. Do not apply this to maximum fees or processing estimates.
+    if (
+        "late" in p.terms & c.terms
+        and p.quantities == c.quantities
+        and p.units == c.units
+        and modality(clause) == modality(claim) == "permission"
+        and "up to" not in c.conditions
+    ):
+        p.conditions.discard("up to")
     if not c.terms <= p.terms:
         return verdict(
             "unsupported", "The policy does not establish every detail in this claim.", source
         )
     restrictions = {
+        "approval",
         "standard",
         "express",
         "domestic",
@@ -267,11 +329,24 @@ def classify(policy: list[str], claim: str) -> dict:
         return verdict("contradicted", "The policy states the opposite.", source)
     if p.tentative and not c.tentative and modality(claim) != "permission":
         return verdict("unsupported", "The policy describes a possibility, not a guarantee.", source)
-    if c.quantities and p.quantities and c.quantities != p.quantities:
+    # A looser processing-time bound follows from a tighter one. Do
+    # not extend eligibility windows or change other numbers this way.
+    if (
+        c.quantities
+        and p.quantities
+        and c.quantities != p.quantities
+        and not (
+            p.conditions == c.conditions == {"at most"}
+            and c.terms == p.terms
+            and len(p.units) == len(p.quantities) == len(c.quantities) == 1
+            and not p.negative
+            and not omission(clause, claim)
+        )
+    ):
         return verdict("contradicted", "The stated amount or duration differs from the policy.", source)
     if c.units and p.units and c.units != p.units:
         return verdict("contradicted", "The time units differ from the policy.", source)
-    if c.quantities != p.quantities or c.units != p.units or c.conditions != p.conditions:
+    if bool(c.quantities) != bool(p.quantities) or c.units != p.units or c.conditions != p.conditions:
         return verdict("unsupported", "The policy and claim differ in scope or quantity.", source)
     if ("business" in p.terms) != ("business" in c.terms) and "day" in c.units:
         return verdict("unsupported", "Business days and calendar days can differ.", source)

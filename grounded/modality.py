@@ -3,9 +3,12 @@
 import re
 
 _PATTERNS = (
-    ("prohibition", r"\b(?:must\s+not|mustn't|cannot|can't|may\s+not|not\s+allowed\s+to|prohibited)\b"),
+    (
+        "prohibition",
+        r"\b(?:must\s+not|mustn't|cannot|can't|may\s+not|not\s+allowed\s+to|prohibited|forbidden)\b",
+    ),
     ("optional", r"\b(?:optional|at\s+your\s+option|not\s+required)\b"),
-    ("obligation", r"\b(?:must|have\s+to|has\s+to|need\s+to|required|mandatory|obligatory)\b"),
+    ("obligation", r"\b(?:must|have\s+to|has\s+to|needs?\s+to|required|mandatory|obligatory)\b"),
     ("guarantee", r"\b(?:guaranteed|guarantee|will\s+(?:receive|get|be|happen))\b"),
     ("possible", r"\b(?:might|could|possibly|perhaps|may\s+possibly)\b"),
     ("permission", r"\b(?:may|can|allowed\s+to|permitted\s+to)\b"),
@@ -44,7 +47,7 @@ def topic(text: str) -> set[str]:
     # descriptions such as "Identification is required".
     text = text.casefold()
     action = re.split(
-        r"\b(?:must|may|can|cannot|could|might|(?:allowed|required|permitted|have|has|need) to)\s+",
+        r"\b(?:must|may|can|cannot|could|might|(?:allowed|required|permitted|have|has|needs?) to)\s+",
         text,
         maxsplit=1,
     )

@@ -43,10 +43,10 @@ The **Reply review** tab is a small prototype inspired by [frty2's WAWM](https:/
 
 ## How it works
 
-1. [Split the draft](grounded/rules.py) at sentence boundaries, newlines, semicolons and some independent clauses. Keep the original policy sentences for quotes.
-2. In offline mode, rank exact matches, matching payment roles and explicit obligations ahead of general word overlap. Check negation, qualifiers, fees, quantities and time units. An excerpt on an unsupported claim shows the nearest policy context.
+1. [Split the draft](grounded/split.py) at sentence boundaries, newlines, semicolons and some independent clauses. A shared subject can carry over to a second fact. For example, “The plan includes 8 seats and 100 GB of storage” produces two claims. Quotes retain the original policy sentence.
+2. In [offline mode](grounded/rules.py), rank exact matches, matching payment roles and explicit obligations ahead of general word overlap. Check negation, qualifiers, fees, quantities and time units. Normalize common phrases and durations, and compare [opening hours](grounded/hours.py) separately. An excerpt on an unsupported claim shows the nearest policy context.
 3. Both engines check [who acts on whom](grounded/roles.py), [permission versus obligation](grounded/modality.py) and [material restrictions](grounded/limits.py). Each claim must preserve its own limits. “Delivery is free” drops the membership requirement in “Members receive free delivery.” That blocks approval even when Jev selected supported with high confidence. Overrides clear the model confidence and retain the relevant policy quote.
-4. [Check required facts](grounded/__init__.py) against the supported parts of the answer using the same local rules in reverse. This step stays local with either engine. A conflicting answer cannot satisfy a required fact.
+4. [Check required facts](grounded/__init__.py) against the supported parts of the answer using the same local rules in reverse. This step stays local with either engine. Every part of a compound requirement must be present. A conflicting answer cannot satisfy a required fact.
 
 The Python entry point returns a dictionary with `claims`, `missing`, `ready`, `engine` and `usage`.
 
@@ -79,20 +79,23 @@ The tests use mocked Jev responses and require no key. The [18 labelled cases](g
 
 ### What changed after independent testing
 
-On the 18 published cases, offline matched 13/18 labels and Jev matched 17/18 before and after this revision. Both blocked all 12 negative cases. That benchmark missed some important errors.
+The [first revision](https://github.com/namanrana16/Grounded/tree/0284f9b) fixed seven risky approvals across 20 focused drafts. The latest pass improves compound claims, paraphrases, opening hours and required facts. For example, “open on weekdays” can establish the days in a Monday-to-Friday schedule. It still leaves the actual hours missing.
 
-| Separate checks | Offline before → after | Jev before → after |
+| Measure | Offline before → after | Jev before → after |
 | --- | --- | --- |
-| Risky approvals across 20 focused drafts | 5 → 0 | 2 → 0 |
-| Exact verdict lists on 32 fresh drafts | 12 → 13 | 19 → 21 |
-| Wrongly approved drafts on those 32 | 1 → 0 | 1 → 0 |
+| Exact verdicts on the 18 published cases | 13 → 18 | 17 → 17 |
+| Exact verdict lists across 102 drafts | 50 → 68 | 69 → 80 |
+| False approvals across 102 drafts | 0 → 0 | 0 → 0 |
+| Fully supported drafts with a rejected claim | 28 → 12 | 7 → 1 |
+| Wrong number of claims | 9 → 5 | 9 → 5 |
+| Exact missing lists on 33 labelled checklists | 16 → 21 | 16 → 21 |
 
-The baseline is [b4f6a20](https://github.com/namanrana16/Grounded/tree/b4f6a20). A separate agent wrote and froze the 32 drafts before seeing the implementation. The first candidate still approved a return instruction that dropped the required handoff location. I added that check and reran the same drafts. These final results are regression measurements on small sets. Live model outputs can vary.
+The 102 drafts include the public benchmark, 64 earlier checks and 20 new multi-fact drafts written by an independent agent before seeing the code. I preserved the original labels, tested changes against these examples and reran both engines. These are small regression measurements. Only the 18-case benchmark ships with the project. Live Jev results can vary.
 
-The 32-case score requires all claim labels in order. On that set the offline rules rejected all 12 drafts labelled fully supported. Jev rejected one, a renewal answer that omitted membership. I retained the original label and the stricter rule. Both engines missed a claim boundary in one case. The checklist is scored separately from verdicts.
+Exact verdicts require all labels in order. A false approval means every claim passed on a draft with at least one negative label. The final copy gate also checks required facts. Both engines blocked all drafts that should have failed that gate. They also blocked 12 valid drafts offline and 9 with Jev.
 
-**Limitations.** Simple English patterns cannot reliably interpret complex roles, implicit exceptions or restrictions across sentences. A valid paraphrase may still trip the local required-fact check even if Jev accepts it. Keep a human in the loop.
+**Limitations.** On the 20 harder drafts alone, exact verdict agreement was 2/20 offline and 13/20 with Jev. Five drafts had a different claim count from the labels. The local checklist blocked eight valid Jev replies on this set. Some paraphrases require connecting pronouns or conditions across sentences. The rules deliberately keep each claim responsible for its own eligibility requirements. Treat the result as a review aid.
 
-**What I'd change next** — split coordinated facts more reliably and compare required facts by meaning, then evaluate on another unseen set.
+**What I'd change next** — add a way to map each required fact to the exact words that satisfy it, then test that mapping on unseen paraphrases and near misses.
 
 Built with Codex. Smaller agents worked on the rules, Jev adapter, playground, independent examples and review. The policy examples and simulated conversations are fictional.
