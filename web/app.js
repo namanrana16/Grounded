@@ -72,7 +72,20 @@ function invalidate(view, message = "Draft changed. Run the check again to refre
   view.out.replaceChildren(node("div", "empty-state", message));
 }
 
-async function review(view) {
+async function check(payload, signal) {
+  if (window.groundedPages) return window.groundedPages.run(payload, signal);
+  const response = await fetch("/api/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Check failed. Try again.");
+  return result;
+}
+
+async function review(view, example) {
   invalidate(view);
   const payload =
     view === main
@@ -90,17 +103,11 @@ async function review(view) {
   const request = (view.request = new AbortController());
   view.run.disabled = true;
   view.out.setAttribute("aria-busy", "true");
-  view.out.replaceChildren(node("p", "loading-state", "Checking claims…"));
+  const message = window.groundedPages ? "Checking in your browser… The first run loads Python." : "Checking claims…";
+  view.out.replaceChildren(node("p", "loading-state", message));
   try {
-    const response = await fetch("/api/check", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: request.signal,
-      body: JSON.stringify(payload),
-    });
-    const result = await response.json();
+    const result = example?.report ?? await check(payload, request.signal);
     if (request.signal.aborted) return;
-    if (!response.ok) throw new Error(result.error || "Check failed. Try again.");
     render(result, view.out);
     view.report = result;
     if (window.matchMedia("(max-width: 800px)").matches && document.activeElement === view.run)
@@ -112,7 +119,7 @@ async function review(view) {
       node(
         "p",
         "error-card",
-        error instanceof TypeError
+        !window.groundedPages && error instanceof TypeError
           ? "Cannot reach Grounded. Restart the local server and try again."
           : error.message,
       ),
@@ -132,7 +139,7 @@ function switchTab(id) {
     $("#tab-" + name).classList.toggle("active", active);
     $("#tab-" + name).setAttribute("aria-selected", String(active));
   }
-  if (id === "reply" && ticket && !inbox.request) review(inbox);
+  if (id === "reply" && ticket && !inbox.request) review(inbox, reply.value === ticket.answer ? ticket : null);
 }
 for (const id of ["claims", "reply"]) {
   const tab = $("#tab-" + id);
@@ -193,13 +200,15 @@ function menu(selector, items, onPick) {
 }
 
 async function start() {
-  const response = await fetch("/api/examples");
+  const response = await fetch(window.groundedPages ? "./examples.json" : "/api/examples");
   if (!response.ok) throw new Error();
   const { examples, jev_available } = await response.json();
   const jev = $('[data-engine="jev"]');
-  jev.disabled = !jev_available;
-  jev.title = jev_available ? "Use the TypeSafe API" : "Set TYPESAFE_API_KEY in .env and reload";
-  $(".availability").textContent = jev_available ? "" : "KEY NEEDED";
+  if (jev) {
+    jev.disabled = !jev_available;
+    jev.title = jev_available ? "Use the TypeSafe API" : "Set TYPESAFE_API_KEY in .env and reload";
+    $(".availability").textContent = jev_available ? "" : "KEY NEEDED";
+  }
   menu(
     "#example-select",
     examples.filter((e) => !e.customer),
@@ -207,7 +216,7 @@ async function start() {
       policy.value = example.reference;
       answer.value = example.answer;
       facts.value = example.required.join("\n");
-      if (engine === "offline") review(main);
+      if (engine === "offline") review(main, example);
       else invalidate(main, "Check the answer to send this example to Jev.");
     },
   );
@@ -220,12 +229,12 @@ async function start() {
       $("#reply-policy-text").textContent = ticket.reference;
       reply.value = ticket.answer;
       invalidate(inbox, "Review the draft before copying.");
-      if (!$("#panel-reply").hidden) review(inbox);
+      if (!$("#panel-reply").hidden) review(inbox, example);
     },
   );
 }
 start().catch(() => {
-  invalidate(main, "Examples unavailable. Restart the local server or enter your own policy.");
+  invalidate(main, "Examples unavailable. Reload the page or enter your own policy.");
   inbox.run.disabled = true;
   inbox.out.textContent = "Reload to retry loading the inbox.";
 });

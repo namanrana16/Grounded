@@ -1074,3 +1074,18 @@ button {
     animation: none !important;
   }
 }
+
+.top-meta a,
+.engine-row a {
+  color: var(--teal);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.engine-row a {
+  font-size: 13px;
+}
+.top-meta a:hover,
+.engine-row a:hover {
+  text-decoration: underline;
+}

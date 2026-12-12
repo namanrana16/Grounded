@@ -1,5 +1,7 @@
 # Grounded
 
+**[Try Grounded live on GitHub Pages ↗](https://namanrana16.github.io/Grounded/)** · No installation or API key needed.
+
 Grounded checks a support reply against a short English policy, one claim at a time. It quotes the relevant sentence and separates a direct contradiction from a promise the policy never makes.
 
 Run the five [original examples](grounded/examples.py) with Python 3.10+ from the repository root. The default uses only the standard library and runs offline.
@@ -56,6 +58,12 @@ from grounded import check
 report = check("Pickup is free.", "Pickup is free. Delivery costs $5.")
 print(report["claims"])
 ```
+
+### Browser demo
+
+The [live demo](https://namanrana16.github.io/Grounded/) runs the offline Python checker in a browser worker using Pyodide. Policies, drafts and checklists stay in the browser. The example reports are generated at build time. The first custom check downloads the Python runtime from the same site. For Jev, run the local playground with your own key.
+
+To build the public site from the repository root, run `python -m tools.build_pages _site` with internet access and a new output directory. Preview it with `python -m http.server 8080 --bind 127.0.0.1 --directory _site`. The `gh-pages` branch contains this generated site. Rebuild and publish that branch when the checker or web interface changes.
 
 ## Optional Jev verification
 
